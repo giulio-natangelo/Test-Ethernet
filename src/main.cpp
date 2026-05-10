@@ -1,35 +1,43 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <Ethernet_Generic.h>
+#include <PubSubClient.h>
 
-// Pin SPI — adatta in base al tuo cablaggio
+// ── Pin SPI ───────────────────────────────────────────────
 #define ETH_MOSI  11
 #define ETH_MISO  13
 #define ETH_SCK   12
 #define ETH_CS    10
 #define ETH_RST    9
 
-// MAC address univoco nella rete locale
+// ── Rete ──────────────────────────────────────────────────
 byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 
-void setup() {
-  Serial.begin(115200);
-  while (!Serial) { delay(10); }
+// ── MQTT ──────────────────────────────────────────────────
+const char*    MQTT_BROKER   = "192.168.50.36";
+const uint16_t MQTT_PORT     = 1883;
+const char*    MQTT_CLIENT_ID = "esp32s3-w5500";
+const char*    MQTT_TOPIC    = "topic1";
+const uint32_t PUBLISH_INTERVAL_MS = 1000;
 
-  // Reset W5500
+// ── Oggetti globali ───────────────────────────────────────
+EthernetClient  ethClient;
+PubSubClient    mqttClient(ethClient);
+
+// ─────────────────────────────────────────────────────────
+
+void initEthernet() {
   pinMode(ETH_CS, OUTPUT);
   digitalWrite(ETH_CS, HIGH);
   pinMode(ETH_RST, OUTPUT);
   digitalWrite(ETH_RST, LOW);  delay(20);
   digitalWrite(ETH_RST, HIGH); delay(200);
 
-  // Inizializza SPI ed Ethernet
-  // Nota: SPI.begin() va chiamato anche dopo Ethernet.init() perché
+  // Nota: SPI.begin() va chiamato dopo Ethernet.init() perché
   // la libreria lo reinizializza internamente con i pin di default
   Ethernet.init(ETH_CS);
   SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
 
-  // Richiesta IP via DHCP
   Serial.println("Richiesta IP via DHCP...");
   if (Ethernet.begin(mac, 10000) == 0) {
     if (Ethernet.linkStatus() == LinkOFF)
@@ -42,9 +50,56 @@ void setup() {
   Serial.print("IP address : "); Serial.println(Ethernet.localIP());
   Serial.print("Subnet mask: "); Serial.println(Ethernet.subnetMask());
   Serial.print("Gateway    : "); Serial.println(Ethernet.gatewayIP());
-  Serial.print("DNS server : "); Serial.println(Ethernet.dnsServerIP());
+}
+
+void connectMQTT() {
+  while (!mqttClient.connected()) {
+    Serial.print("Connessione MQTT a ");
+    Serial.print(MQTT_BROKER); Serial.print("...");
+
+    if (mqttClient.connect(MQTT_CLIENT_ID)) {
+      Serial.println(" OK");
+    } else {
+      Serial.print(" ERRORE (rc=");
+      Serial.print(mqttClient.state());
+      Serial.println("). Riprovo tra 3s...");
+      delay(3000);
+    }
+  }
+}
+
+void publishRandom() {
+  int value = random(0, 10000);
+  char buf[8];
+  itoa(value, buf, 10);
+  mqttClient.publish(MQTT_TOPIC, buf);
+  Serial.print("Pubblicato su "); Serial.print(MQTT_TOPIC);
+  Serial.print(": "); Serial.println(buf);
+}
+
+// ─────────────────────────────────────────────────────────
+
+void setup() {
+  Serial.begin(115200);
+  while (!Serial) { delay(10); }
+
+  initEthernet();
+
+  mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
+  connectMQTT();
 }
 
 void loop() {
-  Ethernet.maintain();  // rinnova il lease DHCP
+  Ethernet.maintain();
+
+  if (!mqttClient.connected()) {
+    connectMQTT();
+  }
+  mqttClient.loop();
+
+  static uint32_t lastPublish = 0;
+  if (millis() - lastPublish >= PUBLISH_INTERVAL_MS) {
+    lastPublish = millis();
+    publishRandom();
+  }
 }
