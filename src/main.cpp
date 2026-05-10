@@ -17,12 +17,23 @@ byte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };
 const char*    MQTT_BROKER   = "192.168.50.36";
 const uint16_t MQTT_PORT     = 1883;
 const char*    MQTT_CLIENT_ID = "esp32s3-w5500";
-const char*    MQTT_TOPIC    = "topic1";
+const char*    MQTT_TOPIC_PUB = "topic1";
+const char*    MQTT_TOPIC_SUB = "topic2";
 const uint32_t PUBLISH_INTERVAL_MS = 1000;
 
 // ── Oggetti globali ───────────────────────────────────────
 EthernetClient  ethClient;
 PubSubClient    mqttClient(ethClient);
+
+// ─────────────────────────────────────────────────────────
+
+void onMqttMessage(char* topic, byte* payload, unsigned int length) {
+  Serial.print("Ricevuto su "); Serial.print(topic); Serial.print(": ");
+  for (unsigned int i = 0; i < length; i++) {
+    Serial.print((char)payload[i]);
+  }
+  Serial.println();
+}
 
 // ─────────────────────────────────────────────────────────
 
@@ -59,6 +70,8 @@ void connectMQTT() {
 
     if (mqttClient.connect(MQTT_CLIENT_ID)) {
       Serial.println(" OK");
+      mqttClient.subscribe(MQTT_TOPIC_SUB);
+      Serial.print("Iscritto a "); Serial.println(MQTT_TOPIC_SUB);
     } else {
       Serial.print(" ERRORE (rc=");
       Serial.print(mqttClient.state());
@@ -72,8 +85,8 @@ void publishRandom() {
   int value = random(0, 10000);
   char buf[8];
   itoa(value, buf, 10);
-  mqttClient.publish(MQTT_TOPIC, buf);
-  Serial.print("Pubblicato su "); Serial.print(MQTT_TOPIC);
+  mqttClient.publish(MQTT_TOPIC_PUB, buf);
+  Serial.print("Pubblicato su "); Serial.print(MQTT_TOPIC_PUB);
   Serial.print(": "); Serial.println(buf);
 }
 
@@ -86,6 +99,7 @@ void setup() {
   initEthernet();
 
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
+  mqttClient.setCallback(onMqttMessage);
   connectMQTT();
 }
 
