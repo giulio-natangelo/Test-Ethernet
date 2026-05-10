@@ -68,38 +68,40 @@ void setup() {
   // Comunica alla libreria quale pin usare come CS
   Ethernet.init(ETH_CS);
 
-  // Verifica presenza hardware — riprova fino a 10 volte
-  Serial.print("Ricerca W5500 via libreria");
-  EthernetHardwareStatus hwStatus = EthernetNoHardware;
-  for (int i = 0; i < 10; i++) {
-    hwStatus = Ethernet.hardwareStatus();
-    if (hwStatus != EthernetNoHardware) break;
-    Serial.print(".");
-    delay(500);
-  }
-  Serial.println();
+  // Ri-imponi i pin SPI dopo Ethernet.init() (la libreria potrebbe averli resettati)
+  SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
 
-  if (hwStatus == EthernetNoHardware) {
-    Serial.println("ERRORE: modulo W5500 non trovato!");
-    Serial.println("  -> Verifica il cablaggio SPI");
-    Serial.println("  -> Verifica i numeri GPIO in cima al file");
-    Serial.println("  -> Verifica alimentazione 3.3V sul modulo");
-    while (true) { delay(1000); }
-  }
-  Serial.println("W5500 trovato!");
-
-  // Verifica link fisico
-  if (Ethernet.linkStatus() == LinkOFF) {
-    Serial.println("AVVISO: cavo Ethernet non collegato.");
-    Serial.println("  Collega il cavo e riavvia.");
-    while (Ethernet.linkStatus() == LinkOFF) { delay(500); }
-    Serial.println("  Link rilevato, continuo...");
+  // Test raw SPI dopo Ethernet.init() — verifica se la libreria ha resettato il bus
+  {
+    SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+    digitalWrite(ETH_CS, LOW);
+    SPI.transfer(0x00); SPI.transfer(0x39); SPI.transfer(0x00);
+    uint8_t v = SPI.transfer(0x00);
+    digitalWrite(ETH_CS, HIGH);
+    SPI.endTransaction();
+    Serial.print("SPI dopo Ethernet.init(): 0x");
+    Serial.print(v, HEX);
+    Serial.println(v == 0x04 ? "  -> OK" : "  -> ROTTO (la libreria ha resettato SPI!)");
   }
 
-  // Richiesta IP via DHCP
-  Serial.println("Richiesta IP via DHCP...");
-  if (Ethernet.begin(mac) == 0) {
-    Serial.println("ERRORE: DHCP fallito! Nessun indirizzo assegnato.");
+  // Prova Ethernet.begin() direttamente — alcune versioni di Ethernet_Generic
+  // inizializzano il chip dentro begin() e non dentro hardwareStatus()
+  Serial.println("Tentativo DHCP diretto...");
+  SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
+  int dhcpResult = Ethernet.begin(mac, 10000);  // timeout 10 secondi
+
+  if (dhcpResult == 0) {
+    // DHCP fallito: ora distinguiamo hardware assente da assenza di server DHCP
+    SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
+    EthernetHardwareStatus hwStatus = Ethernet.hardwareStatus();
+    if (hwStatus == EthernetNoHardware) {
+      Serial.println("ERRORE: W5500 non trovato dalla libreria.");
+      Serial.println("  Potrebbe esserci un conflitto SPI con il board esp32s3usbotg.");
+    } else if (Ethernet.linkStatus() == LinkOFF) {
+      Serial.println("ERRORE: cavo Ethernet non collegato.");
+    } else {
+      Serial.println("ERRORE: DHCP fallito (nessun server DHCP raggiungibile?).");
+    }
     while (true) { delay(1000); }
   }
 
