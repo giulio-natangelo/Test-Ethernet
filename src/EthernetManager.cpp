@@ -12,7 +12,7 @@ EthernetManager::EthernetManager(byte* mac,
                                   uint8_t cs, uint8_t rst,
                                   uint8_t sck, uint8_t miso, uint8_t mosi)
     : _mac(mac), _cs(cs), _rst(rst), _sck(sck), _miso(miso), _mosi(mosi),
-      _state(S_LINK_DOWN), _lastAttemptMs(0), connected(false) {}
+      _state(S_CONNECTING), _lastAttemptMs(0), _retryNow(true), connected(false) {}
 
 // ── Hardware ──────────────────────────────────────────────────────────────
 
@@ -35,11 +35,6 @@ bool EthernetManager::_acquireIP() {
     return Ethernet.begin(_mac, DHCP_TIMEOUT_MS) != 0;
 }
 
-void EthernetManager::_enterConnecting() {
-    _state = S_CONNECTING;
-    _lastAttemptMs = 0;  // forza tentativo immediato
-}
-
 // ── API pubblica ──────────────────────────────────────────────────────────
 
 Client& EthernetManager::client() {
@@ -49,41 +44,32 @@ Client& EthernetManager::client() {
 void EthernetManager::begin() {
     _initHardware();
     connected = false;
-    _state = S_LINK_DOWN;
-    _lastAttemptMs = millis();
+    _state = S_CONNECTING;
+    _retryNow = true;  // primo tentativo immediato
     Serial.println("[ETH] Hardware inizializzato.");
 }
 
 void EthernetManager::update() {
     switch (_state) {
 
-        case S_LINK_DOWN:
-            if (millis() - _lastAttemptMs >= LINK_POLL_MS) {
-                _lastAttemptMs = millis();
-                if (Ethernet.linkStatus() == LinkON) {
-                    Serial.println("[ETH] Link rilevato.");
-                    _enterConnecting();
-                }
-            }
-            break;
-
+        // Nota: linkStatus() NON è affidabile prima che Ethernet.begin() sia stato
+        // chiamato almeno una volta. Per questo non esiste uno stato S_LINK_DOWN:
+        // si tenta direttamente il DHCP e si usa linkStatus() solo dopo il primo begin().
         case S_CONNECTING:
-            if (Ethernet.linkStatus() == LinkOFF) {
-                Serial.println("[ETH] Link perso durante connessione.");
-                _state = S_LINK_DOWN;
-                _lastAttemptMs = millis();
-                break;
-            }
-            if (_lastAttemptMs == 0 || millis() - _lastAttemptMs >= RETRY_MS) {
-                _lastAttemptMs = millis();
-                if (_acquireIP()) {
-                    Serial.print("[ETH] IP: "); Serial.println(Ethernet.localIP());
-                    Serial.print("[ETH] GW: "); Serial.println(Ethernet.gatewayIP());
-                    connected = true;
-                    _state = S_CONNECTED;
-                } else {
-                    Serial.println("[ETH] DHCP fallito, riprovo...");
-                }
+            if (!_retryNow && millis() - _lastAttemptMs < RETRY_MS) break;
+            _retryNow = false;
+            _lastAttemptMs = millis();
+            if (_acquireIP()) {
+                Serial.print("[ETH] IP: "); Serial.println(Ethernet.localIP());
+                Serial.print("[ETH] GW: "); Serial.println(Ethernet.gatewayIP());
+                connected = true;
+                _state = S_CONNECTED;
+            } else {
+                // Ora begin() è già stato chiamato: linkStatus() è affidabile
+                if (Ethernet.linkStatus() == LinkOFF)
+                    Serial.println("[ETH] Cavo non collegato. Riprovo...");
+                else
+                    Serial.println("[ETH] DHCP fallito. Riprovo...");
             }
             break;
 
@@ -91,8 +77,8 @@ void EthernetManager::update() {
             if (Ethernet.linkStatus() == LinkOFF) {
                 Serial.println("[ETH] Link perso.");
                 connected = false;
-                _state = S_LINK_DOWN;
-                _lastAttemptMs = millis();
+                _state = S_CONNECTING;
+                _retryNow = true;  // riprova subito al ripristino
                 break;
             }
             switch (Ethernet.maintain()) {
@@ -100,7 +86,8 @@ void EthernetManager::update() {
                 case DHCP_CHECK_REBIND_FAIL:
                     Serial.println("[ETH] DHCP renewal fallito.");
                     connected = false;
-                    _enterConnecting();
+                    _state = S_CONNECTING;
+                    _retryNow = true;
                     break;
                 case DHCP_CHECK_RENEW_OK:
                     Serial.print("[ETH] IP rinnovato: ");

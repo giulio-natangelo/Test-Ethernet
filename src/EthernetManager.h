@@ -25,17 +25,17 @@ private:
     uint8_t  _cs, _rst, _sck, _miso, _mosi;
 
     // Macchina a stati (uint8_t evita di esporre tipi di Ethernet nell'header)
+    // Nota: S_LINK_DOWN non esiste — linkStatus() non è affidabile prima di begin().
+    // Il chip viene rilevato solo dopo la prima chiamata a Ethernet.begin().
     uint8_t  _state;
-    static constexpr uint8_t S_LINK_DOWN  = 0;
-    static constexpr uint8_t S_CONNECTING = 1;
-    static constexpr uint8_t S_CONNECTED  = 2;
+    static constexpr uint8_t S_CONNECTING = 0;
+    static constexpr uint8_t S_CONNECTED  = 1;
 
     uint32_t _lastAttemptMs;
+    bool     _retryNow;  // true = tentativo immediato senza aspettare RETRY_MS
     static constexpr uint32_t DHCP_TIMEOUT_MS = 6000;
     static constexpr uint32_t RETRY_MS        = 5000;
-    static constexpr uint32_t LINK_POLL_MS    = 500;
 
     void _initHardware();
     bool _acquireIP();
-    void _enterConnecting();
 };
