@@ -26,7 +26,6 @@ void setup() {
   // Inizializza SPI ed Ethernet
   // Nota: SPI.begin() va chiamato anche dopo Ethernet.init() perché
   // la libreria lo reinizializza internamente con i pin di default
-  SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
   Ethernet.init(ETH_CS);
   SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
 
