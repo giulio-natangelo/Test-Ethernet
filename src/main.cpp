@@ -49,18 +49,52 @@ void initEthernet() {
   Ethernet.init(ETH_CS);
   SPI.begin(ETH_SCK, ETH_MISO, ETH_MOSI, ETH_CS);
 
-  Serial.println("Richiesta IP via DHCP...");
-  if (Ethernet.begin(mac, 10000) == 0) {
-    if (Ethernet.linkStatus() == LinkOFF)
-      Serial.println("ERRORE: cavo Ethernet non collegato.");
-    else
-      Serial.println("ERRORE: DHCP fallito.");
-    while (true) { delay(1000); }
+  if (Ethernet.linkStatus() == LinkOFF) {
+    Serial.println("Cavo Ethernet non collegato. Attendo...");
+    while (Ethernet.linkStatus() == LinkOFF) { delay(500); }
   }
 
-  Serial.print("IP address : "); Serial.println(Ethernet.localIP());
+  acquireIP();
   Serial.print("Subnet mask: "); Serial.println(Ethernet.subnetMask());
+}
+
+void acquireIP() {
+  Serial.println("Richiesta IP via DHCP...");
+  while (Ethernet.begin(mac, 10000) == 0) {
+    Serial.println("  DHCP fallito, riprovo tra 5s...");
+    delay(5000);
+  }
+  Serial.print("IP address : "); Serial.println(Ethernet.localIP());
   Serial.print("Gateway    : "); Serial.println(Ethernet.gatewayIP());
+}
+
+void checkEthernet() {
+  // 1. Link fisico perso → aspetta ripristino e riacquisisce IP
+  if (Ethernet.linkStatus() == LinkOFF) {
+    Serial.println("Link Ethernet perso. Attendo ripristino...");
+    mqttClient.disconnect();
+    while (Ethernet.linkStatus() == LinkOFF) { delay(500); }
+    Serial.println("Link ripristinato.");
+    acquireIP();
+    return;  // MQTT si riconnetterà al prossimo ciclo
+  }
+
+  // 2. Rinnovo/rebind DHCP
+  switch (Ethernet.maintain()) {
+    case DHCP_CHECK_RENEW_FAIL:
+    case DHCP_CHECK_REBIND_FAIL:
+      Serial.println("DHCP renewal fallito. Ritento acquisizione IP...");
+      acquireIP();
+      break;
+    case DHCP_CHECK_RENEW_OK:
+      Serial.print("IP rinnovato: "); Serial.println(Ethernet.localIP());
+      break;
+    case DHCP_CHECK_REBIND_OK:
+      Serial.print("IP riassegnato: "); Serial.println(Ethernet.localIP());
+      break;
+    default:
+      break;
+  }
 }
 
 void connectMQTT() {
@@ -104,7 +138,7 @@ void setup() {
 }
 
 void loop() {
-  Ethernet.maintain();
+  checkEthernet();
 
   if (!mqttClient.connected()) {
     connectMQTT();
