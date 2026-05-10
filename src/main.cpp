@@ -36,6 +36,16 @@ void onMqttMessage(char* topic, byte* payload, unsigned int length) {
 }
 
 // ─────────────────────────────────────────────────────────
+void acquireIP() {
+  Serial.println("Richiesta IP via DHCP...");
+  while (Ethernet.begin(mac, 10000) == 0) {
+    Serial.println("  DHCP fallito, riprovo tra 5s...");
+    delay(5000);
+  }
+  Serial.print("IP address : "); Serial.println(Ethernet.localIP());
+  Serial.print("Gateway    : "); Serial.println(Ethernet.gatewayIP());
+}
+
 
 void initEthernet() {
   pinMode(ETH_CS, OUTPUT);
@@ -58,15 +68,7 @@ void initEthernet() {
   Serial.print("Subnet mask: "); Serial.println(Ethernet.subnetMask());
 }
 
-void acquireIP() {
-  Serial.println("Richiesta IP via DHCP...");
-  while (Ethernet.begin(mac, 10000) == 0) {
-    Serial.println("  DHCP fallito, riprovo tra 5s...");
-    delay(5000);
-  }
-  Serial.print("IP address : "); Serial.println(Ethernet.localIP());
-  Serial.print("Gateway    : "); Serial.println(Ethernet.gatewayIP());
-}
+
 
 void checkEthernet() {
   // 1. Link fisico perso → aspetta ripristino e riacquisisce IP
