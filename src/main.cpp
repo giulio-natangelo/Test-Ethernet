@@ -1,6 +1,6 @@
 #include <Arduino.h>
 #include <SPI.h>
-#include <Ethernet.h>
+#include <Ethernet_Generic.h>
 
 // -------------------------------------------------------
 // Pin SPI — adatta in base al tuo cablaggio
